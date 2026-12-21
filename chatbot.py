@@ -26,7 +26,7 @@ def get_api_chat_response_message(model, messages):
     # return the response text
     return response_content
 
-model = "gpt-3.5-turbo"
+model = "gpt-6-luna"
 
 chat_history = []
 
