@@ -1,31 +1,29 @@
-from openai import OpenAI
+import logging
+
 import tiktoken
+from openai import OpenAI
+
+# 1. Configure logging and silence httpx noise
+logging.basicConfig(
+    filename="chat_tokens.log",
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 client = OpenAI()
 
-# accepts a preferred model and a list of messages
-# makes chat completions API call
-# returns the response message content
 def get_api_chat_response_message(model, messages):
-    # make the API call
     api_response = client.chat.completions.create(
-        model = model,
-        messages = messages
+        model=model,
+        messages=messages
     )
 
-    # print token usage
-    # print(
-    #     f"Tokens used - "
-    #     f"Prompt: {api_response.usage.prompt_tokens}, "
-    #     f"Completion: {api_response.usage.completion_tokens}, "
-    #     f"Total: {api_response.usage.total_tokens}"
-    # )
-
-    # extract the response text
     response_content = api_response.choices[0].message.content
-
-    # return the response text
-    return response_content
+    
+    # 2. Return both the text and the usage object
+    # Return tuple from function, so main loop can access the API's exact token counts
+    return response_content, api_response.usage
 
 model = "gpt-6-luna"
 
@@ -34,49 +32,54 @@ try:
 except KeyError:
     encoding = tiktoken.get_encoding("o200k_base")
 
-# print the encoding variable
-# print(encoding)
-
 token_input_limit = 12289
-
 chat_history = []
-
 user_input = ""
+
+# 3. Initialize session counters before the loop
+# Also use += after each API call below to accumulate them
+session_prompt_tokens = 0
+session_completion_tokens = 0
+session_total_tokens = 0
 
 while True:
     if (user_input == ""):
         user_input = input("Chatbot: Hello there, I'm your helpful chatbot! Type exit to end our chat. What's your name? ")
-        # The model may not recognize common words like "Tauri", "Mercedes", or "Joey" as a user's name, so you can add the user_input as a user_name to the chat_history
         user_name = f"User name is {user_input}"
         chat_history.append({
-          "role": "user",
-          "content": user_name
+            "role": "user",
+            "content": user_name
         })
     else:
         user_input = input("You: ")
+        
     if user_input.lower() == "exit":
-        exit()
+        # 4. Log the final session totals right before exiting
+        logging.info(
+            f"Session ended - Prompt: {session_prompt_tokens}, "
+            f"Completion: {session_completion_tokens}, "
+            f"Total: {session_total_tokens}"
+        )
+        # Replaced exit with break so the script cleanly exits the loop and flushes the log file
+        break
 
-    # encode the user input
-    # user_input_encoded = encoding.encode(user_input)
-    # print the encoded user input
-    # print(user_input_encoded)
-
-    # update the token_count to be the length of the user input (replaces above)
     token_count = len(encoding.encode(user_input))
-    # print the token_count
-    # print(token_count)
 
-    if (token_count > token_input_limit):
+    if token_count > token_input_limit:
         print("Your prompt is too long. Please try again.")
         continue
-	
+
     chat_history.append({
         "role": "user",
         "content": user_input
     })
 
-    response = get_api_chat_response_message(model, chat_history)
+    # 5. Unpack both returned values and add to your running totals
+    response, usage = get_api_chat_response_message(model, chat_history)
+    
+    session_prompt_tokens += usage.prompt_tokens
+    session_completion_tokens += usage.completion_tokens
+    session_total_tokens += usage.total_tokens
 
     print("Chatbot: ", response)
 
